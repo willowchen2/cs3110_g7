@@ -56,7 +56,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
           String.make 1 (Char.lowercase_ascii (Player.avatar player)) :: acc)
         [] game_state.players
     in
-    (*check to see what cahracters are left.*)
+    (*check to see what characters are left.*)
     let remaining_roles =
       List.filter (fun role -> not (List.mem role occupied_roles)) all_roles
     in
@@ -76,7 +76,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
             String.make 1 (Char.lowercase_ascii (Player.avatar player)) :: acc)
           [] game_state.players
       in
-      (*check to see what cahracters are left.*)
+      (*check to see what characters are left.*)
       let remaining_roles =
         List.filter (fun role -> not (List.mem role occupied_roles)) all_roles
       in
@@ -85,8 +85,8 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
       | None -> Lwt.return_unit (*client disconnected cleanly?*)
       | Some line ->
           if List.mem line remaining_roles then begin
-            (*cleitn entered valid role, then add cleint to playes and start a
-              forevvr listneing loop for more keyboard input*)
+            (*client entered valid role, then add client to playes and start a
+              forever listening loop for more keyboard input*)
             (*update other players that new role is taken*)
             let rest_clients =
               List.filter
@@ -114,7 +114,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                 if client.output_channel == _client_out then client.role <- line)
               !connected_clients;
 
-            (*recent clietn added in, want to mdoify role*)
+            (*recent client added in, want to modify role*)
             let player =
               Player.create (name_from_char line)
                 (match line with
@@ -209,7 +209,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
           (fun out -> out.output_channel != _client_out)
           !connected_clients;
       Lwt.return_unit)
-(*deeals with disconnected clients. runs even after first one fails*)
+(*deals with disconnected clients; runs even after first one fails*)
 
 let p_main () =
   let game_state = Game.init () in
@@ -233,7 +233,7 @@ let p_main () =
     end
     else begin
       let%lwt () = Lwt_io.printl "Invalid input. Please enter a valid role." in
-      (*promsie cause there might eb lag??*)
+      (*promise cause there might be lag??*)
       loop ()
     end
   in
@@ -251,7 +251,7 @@ let p_main () =
 
   let connected_clients = ref [] in
   let%lwt server =
-    (*clines all send info to this server address, aka locl machie*)
+    (*clients all send info to this server address, aka local machine*)
     Lwt_io.establish_server_with_client_address lo5000_address
       (handle_client game_state connected_clients)
   in
