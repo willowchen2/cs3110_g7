@@ -2,7 +2,6 @@
 
 type t = {
   mutable players : Player.t list;
-  mutable current_orders : Order.order list;
   mutable score : int;
   mutable time_left : int; (* can implement time and score later *)
 }
@@ -27,7 +26,7 @@ let occupied game pos =
 
 (** [init ()] initiates a new game state with an empty player list, no current
     orders, score of 0, and 300 seconds left in the game. *)
-let init () = { players = []; current_orders = []; score = 0; time_left = 300 }
+let init () = { players = []; score = 0; time_left = 300 }
 
 (** [add_player game p] returns true if the player [p] was added successful to
     the end of the player list in the [game]. A player can't be added if [game]

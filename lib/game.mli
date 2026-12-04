@@ -2,7 +2,6 @@
 
 type t = {
   mutable players : Player.t list;
-  mutable current_orders : Order.order list;
   mutable score : int;
   mutable time_left : int; (* can implement time and score later *)
 }
