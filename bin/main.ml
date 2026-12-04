@@ -40,13 +40,16 @@ let send_screen clients avatars =
 
 (*TO-DO: assign each client (client-address) to a player*)
 let handle_client (game_state : Game.t) (connected_clients : client list ref)
-    client_address (_client_in, _client_out) =
+    (game_over_p : bool Lwt.t) (game_over_r : bool Lwt.u) client_address
+    (_client_in, _client_out) =
   connected_clients :=
     { output_channel = _client_out; role = "" } :: !connected_clients;
 
   let%lwt () =
     Lwt_io.printlf "Connection from %s." (string_of_address client_address)
   in
+
+  let times_up = Lwt.bind game_over_p (fun _ -> Lwt.return_unit) in
 
   let rec loop () =
     let all_roles = [ "c"; "a"; "d"; "f" ] in
@@ -132,6 +135,17 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
 
             game_state.players <- player :: game_state.players;
 
+            (*check if all 4 players are added*)
+            if List.length active_clients = 3 then begin
+              let timer_p = Lwt_unix.sleep 2. in
+              let _ =
+                Lwt.bind timer_p (fun () ->
+                    Lwt.wakeup_later game_over_r true;
+                    Lwt.return ())
+              in
+              () (*cannot end a block in 'in'*)
+            end;
+
             let avatars =
               List.map
                 (fun (player : Player.t) ->
@@ -202,8 +216,11 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
     end
   in
   Lwt.finalize
-    (fun () -> loop ())
+    (fun () -> Lwt.pick [ loop (); times_up ])
     (fun () ->
+      let%lwt () = Lwt_io.close _client_out in
+      let%lwt () = Lwt_io.close _client_in in
+
       connected_clients :=
         List.filter
           (fun out -> out.output_channel != _client_out)
@@ -213,6 +230,11 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
 
 let p_main () =
   let game_state = Game.init () in
+
+  let (game_over_p, game_over_r) : bool Lwt.t * bool Lwt.u = Lwt.wait () in
+
+  let timer_p = Lwt.bind game_over_p (fun _ -> Lwt.return_unit) in
+
   let rec loop () =
     print_endline
       "What role do you want to play?: dishwasher (d), chopper (c), fryer (f), \n\
@@ -253,7 +275,7 @@ let p_main () =
   let%lwt server =
     (*clines all send info to this server address, aka locl machie*)
     Lwt_io.establish_server_with_client_address lo5000_address
-      (handle_client game_state connected_clients)
+      (handle_client game_state connected_clients game_over_p game_over_r)
   in
   let%lwt () = Lwt_io.printl "Listening. Press q to stop." in
   Display.enable_raw_mode ();
@@ -262,7 +284,7 @@ let p_main () =
     let%lwt c = Lwt_io.(read_char stdin) in
 
     if c = 'q' then Lwt.return_unit
-    else
+    else begin
       let valid_action =
         Game.process_move game_state server_player (String.make 1 c)
       in
@@ -283,9 +305,13 @@ let p_main () =
         let%lwt () = send_screen active_clients avatars in
         loop ()
       end
-      else loop () (*keep on accepting user input unless user enters exit*)
+      else loop ()
+    end
+    (*keep on accepting user input unless user enters exit*)
+    (*tiem is up*)
   in
-  let%lwt () = loop () in
+  (*why is ti okay to jsut do this?*)
+  let%lwt () = Lwt.pick [ loop (); timer_p ] in
 
   let%lwt () = Lwt_io.printl "Shutting down." in
   Lwt_io.shutdown_server server
