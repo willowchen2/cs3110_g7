@@ -18,7 +18,15 @@ type item =
   | Ingredient of ingredient * prep
   | Burger
 
-(*TO-DO: implement functions required by order.mli !!!!!!!!!!!!*)
+let emoji = function
+  | Ingredient (Lettuce, Raw) -> "🥗"
+  | Ingredient (Lettuce, _) -> "🥬"
+  | Ingredient (Tomato, Raw) -> "🍅"
+  | Ingredient (Tomato, _) -> "🔴"
+  | Ingredient (Patty, Raw) -> "🥩"
+  | Ingredient (Patty, _) -> "🍖"
+  | Ingredient (Bun, _) -> "🍞"
+  | Burger -> "🍔"
 
 (** [spawnable] is the items that are appear on the floor at random (raw versions of all ingredients). ]*)
 let spawnable : item list =

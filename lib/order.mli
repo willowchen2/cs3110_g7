@@ -18,6 +18,9 @@ type item =
   | Ingredient of ingredient * prep
   | Burger
 
+val emoji : item -> string
+(** [emoji it] is the emoji drawn on the map for the given item [it]. *)
+
 val spawnable : item list
 (** [spawnable] is the items that are appear on the floor at random (raw versions of all ingredients). ]*)
 

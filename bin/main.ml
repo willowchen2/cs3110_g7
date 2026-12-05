@@ -14,20 +14,20 @@ let string_of_address = function
   | Unix.ADDR_UNIX path -> path
 
 let name_from_char = function
-  | "d" -> "lettucer"
-  | "c" -> "tomatoer"
+  | "d" -> "dishwasher"
+  | "c" -> "chopper"
   | "f" -> "fryer"
   | "a" -> "assembler"
   | _ -> raise (Invalid_argument "invalid player role")
 
 let init_pos_from_char = function
-  | "d" -> (4, 3) (*Display.DISH_POS*)
-  | "c" -> (3, 4) (*Display.CHOP_POS*)
-  | "f" -> (3, 2) (*Display.FRY_POS*)
-  | "a" -> (3, 3) (*Display.ASSEM.POS*)
+  | "d" -> Display.start_pos Display.Lettucer
+  | "c" -> Display.start_pos Display.Tomatoer
+  | "f" -> Display.start_pos Display.Griller
+  | "a" -> Display.start_pos Display.Assembler
   | _ -> raise (Invalid_argument "invalid player role")
 
-let send_screen clients avatars =
+let send_screen ?(floor_items = []) clients avatars =
   let screen = "\027[H\027[2J\027[3J" ^ Display.update_map avatars ^ "\n" in
   Lwt_list.iter_p
     (fun c ->
@@ -37,6 +37,10 @@ let send_screen clients avatars =
           Lwt_io.flush c.output_channel)
         (fun _ -> Lwt.return_unit))
     clients
+
+(* Turns floor items into emojis for the display. *)
+let ingredient_emojis (game_state : Game.t) =
+  List.map (fun (it, pos) -> (Order.emoji it, pos)) game_state.floor
 
 (*TO-DO: assign each client (client-address) to a player*)
 let handle_client (game_state : Game.t) (connected_clients : client list ref)
@@ -153,9 +157,15 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                     Player.position player ))
                 game_state.players
             in
-            Display.render_screen avatars;
+            Display.render_screen
+              ~floor_items:(ingredient_emojis game_state)
+              avatars;
 
-            let%lwt () = send_screen active_clients avatars in
+            let%lwt () =
+              send_screen
+                ~floor_items:(ingredient_emojis game_state)
+                active_clients avatars
+            in
 
             let rec listen_for_input () =
               let%lwt input = Lwt_io.(read_char_opt _client_in) in
@@ -183,7 +193,9 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                               Player.position player ))
                           game_state.players
                       in
-                      Display.render_screen avatars;
+                      Display.render_screen
+                        ~floor_items:(ingredient_emojis game_state)
+                        avatars;
 
                       let active_clients =
                         List.filter
@@ -191,7 +203,9 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                           !connected_clients
                       in
 
-                      send_screen active_clients
+                      send_screen
+                        ~floor_items:(ingredient_emojis game_state)
+                        active_clients
                         avatars (*send this only to active clients*)
                     end
                   in
@@ -261,13 +275,17 @@ let p_main () =
   in
   let%lwt () = loop () in
 
+  (* To spawn the ingredient emojis once the server player exists. *)
+  Random.self_init ();
+  List.iter (fun it -> ignore (Game.spawn_item game_state it)) Order.spawnable;
+
   let avatars =
     List.map
       (fun (player : Player.t) ->
         (Char.lowercase_ascii (Player.avatar player), Player.position player))
       game_state.players
   in
-  Display.render_screen avatars;
+  Display.render_screen ~floor_items:(ingredient_emojis game_state) avatars;
 
   let server_player = List.hd game_state.players in
 
@@ -296,13 +314,19 @@ let p_main () =
                 Player.position player ))
             game_state.players
         in
-        Display.render_screen avatars;
+        Display.render_screen
+          ~floor_items:(ingredient_emojis game_state)
+          avatars;
 
         let active_clients =
           List.filter (fun client -> client.role <> "") !connected_clients
         in
 
-        let%lwt () = send_screen active_clients avatars in
+        let%lwt () =
+          send_screen
+            ~floor_items:(ingredient_emojis game_state)
+            active_clients avatars
+        in
         loop ()
       end
       else loop ()
