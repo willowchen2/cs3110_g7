@@ -14,8 +14,8 @@ let string_of_address = function
   | Unix.ADDR_UNIX path -> path
 
 let name_from_char = function
-  | "d" -> "dishwasher"
-  | "c" -> "chopper"
+  | "d" -> "lettucer"
+  | "c" -> "tomatoer"
   | "f" -> "fryer"
   | "a" -> "assembler"
   | _ -> raise (Invalid_argument "invalid player role")

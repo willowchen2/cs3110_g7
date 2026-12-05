@@ -19,8 +19,7 @@ type item =
   | Burger
 
 val spawnable : item list
-(** [spawnable] is the items that appear on the floor at random. For example:
-    [ [Ingredient (Lettuce, Raw)], [Ingredient (Tomato, Chopped)] ]*)
+(** [spawnable] is the items that are appear on the floor at random (raw versions of all ingredients). ]*)
 
 val process : item -> item option
 (** [process it] is the item that [it] becomes when a station finishes working
@@ -30,9 +29,7 @@ val process : item -> item option
 
 val burger_parts : item list
 (** [burger_parts] defines the four items a burger needs (including the correct
-    prep state): [Ingredient (Lettuce, Chopped)],
-    [Ingredient (Tomato, Chopped)], [Ingredient (Patty, Cooked)], and
-    [Ingredient (Bun, Raw)]. *)
+    prep state) *)
 
 val is_burger_part : item -> bool
 (** [is_burger_part it] is [true] if [it] is one of [burger_parts], and [false]
