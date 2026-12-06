@@ -1,9 +1,9 @@
 (** A player in the game: a name, a role, and a position on the map. *)
 
 type role =
-  | Lettucer
-  | Tomatoer
-  | Griller
+  | Dishwasher
+  | Chopper
+  | Fryer
   | Assembler
 
 type direction =
@@ -36,28 +36,33 @@ let move p dir =
 
 let avatar p =
   match p.role with
-  | Lettucer -> 'L'
-  | Tomatoer -> 'T'
-  | Griller -> 'G'
+  | Dishwasher -> 'D'
+  | Chopper -> 'C'
+  | Fryer -> 'F'
   | Assembler -> 'A'
 
 let role_to_string = function
-  | Lettucer -> "Lettucer"
-  | Tomatoer -> "Tomatoer"
-  | Griller -> "Griller"
+  | Dishwasher -> "Dishwasher"
+  | Chopper -> "Chopper"
+  | Fryer -> "Fryer"
   | Assembler -> "Assembler"
 
 let next_role taken =
-  if not (List.mem Lettucer taken) then Some Lettucer
-  else if not (List.mem Tomatoer taken) then Some Tomatoer
-  else if not (List.mem Griller taken) then Some Griller
+  if not (List.mem Dishwasher taken) then Some Dishwasher
+  else if not (List.mem Chopper taken) then Some Chopper
+  else if not (List.mem Fryer taken) then Some Fryer
   else if not (List.mem Assembler taken) then Some Assembler
   else None
 
-let can_pick_up role item =
-  match (role, item) with
-  | Lettucer, Order.Ingredient (Order.Lettuce, Order.Raw) -> true
-  | Tomatoer, Order.Ingredient (Order.Tomato, Order.Raw) -> true
-  | Griller, Order.Ingredient (Order.Patty, Order.Raw) -> true
-  | Assembler, _ -> Order.is_burger_part item
-  | _ -> false
+(* let valid_move move = true (*is client-entered keyboard input expected? ex:
+   if they are a chopper, did they enter 'c' instead of 'w'?*) (*also are they
+   allowed to enter 'c' right now? Are the tasks depending on it completed?*)
+   (*dont forget some players can mvoe around*)
+
+   let task () = () (*task is only called when a player performs their task. Ex:
+   when client enters 'c'*) (*when task is called, if input is valid (call
+   valid_move), then increment count*) (*when the user completes the task (Ex:
+   enters 'c' 5 times) then unlock other players Ex: wehen the chopper completes
+   his task then unlock assembler and allow him to perform his task (his valid
+   move should now only be dependent on whether the assembler entered the
+   correct keyboard input)*) *)
