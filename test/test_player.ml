@@ -1,4 +1,3 @@
-(* test/test_player.ml *)
 (* Test suite style and formatting done with the help of ClaudeAI *)
 
 open OUnit2
