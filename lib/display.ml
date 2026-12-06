@@ -37,8 +37,8 @@ let width = String.length (List.hd kitchen_map)
 let tile_to_emoji = function
   | '_' -> "__"
   | '|' -> "| "
-  | 'L' -> "🥬"
-  | 'T' -> "🍅"
+  | 'L' -> "🔪"
+  | 'T' -> "🪓"
   | 'G' -> "🔥"
   | 'A' -> "🍔"
   | ' ' -> "  "
