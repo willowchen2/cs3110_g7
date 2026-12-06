@@ -3,10 +3,19 @@
    owns one [Game.t] and changes it in response to player input and the passing
    of time. *)
 
+type station_state = {
+  station : Display.station;
+  mutable slot : Order.item option;
+  mutable presses : int;
+}
+(** [station_state] keeps track of what kind of station it is, the item sitting
+    in it (potentially none), and how many times the interact key has been
+    pressed on the current job*)
+
 type t = {
   mutable players : Player.t list;
   mutable floor : (Order.item * Display.pos) list;
-  (* mutable stations : Station.t list; add once Gurnoor's station.mli exists *)
+  stations : station_state list;
   mutable score : int;
   mutable time_left : int;
 }
@@ -14,6 +23,14 @@ type t = {
 
 val round_length : int
 (** [round_length] is the default length of a round, in seconds (300). *)
+
+val interact_key : string
+(** [interact_key] is the key that picks up items and works at a station,
+    currently "e". *)
+
+val presses_needed : int
+(** [presses_needed] is how many interact presses a station needs to finish one
+    job, currently 5. *)
 
 val init : ?time_left:int -> unit -> t
 (** [init ?time_left ()] is a new round with no players, nothing on the floor,
@@ -25,6 +42,12 @@ val station_items : t -> (Order.item * Display.pos) list
 (** [station_items game] is every item held in a station slot in [game], paired
     with the position of the station tile it belongs to. For the assembly
     station, each part is paired with the position of its own section. *)
+
+val station_progress : t -> (Display.pos * int * int) list
+(** [station_progress game] is [(pos, presses, needed)] for every station in
+    [game] whose current job has been started, where [pos] is the station tile,
+    [presses] is the number of presses so far, and [needed] is needed to
+    complete the action. *)
 
 val is_over : t -> bool
 (** [is_over game] is [true] if [time_left game = 0], and [false] otherwise. *)
@@ -42,7 +65,7 @@ val remove_player : t -> Player.t -> unit
 
 val free_tiles : t -> Display.pos list
 (** [free_tiles game] is every positioin in [game] that is walkable floor and
-    has not player and no item on it. *)
+    has not player, not a station, and no item on it. *)
 
 val spawn_item : ?choose:(int -> int) -> t -> Order.item -> bool
 (** [spawn_item ?choose game it] places [it] on a random free tile (using
@@ -54,28 +77,19 @@ val spawn_item : ?choose:(int -> int) -> t -> Order.item -> bool
     [(fun _ -> 0)] to make placement predictable. *)
 
 val process_move : t -> Player.t -> string -> bool
-(** [process_move game p key] returns true if [key] is a valid keyboard
-    character: "w","a","s","d" for movemment or "c","f","a","PLACEHOLDER" for
-    the appropriate task based on the role of the [player]. If valid, the
-    respective move (one square in the direction) or task of the player in the
-    [game] is completed. Other keys are ignored and false is returned. Note
-    their current position is read from game.plaers, not from [p] because of
-    mutability complications. *)
+(** [process_move game p key] handles one keypress from the player with [p]'s
+    role (valid keys: "w,a,s,d" for movmement or "e" for interact). Returns true
+    if [game] changed, otherwise an invalid key was pressed and false is
+    returned. *)
 
 val interact : ?choose:(int -> int) -> t -> Player.t -> bool
-(** [interact ?choose game p] performs the interact action for the player in
-    [game] with the same role as [p], based on where that player is standing:
-
-    - Pick up if an item applicable to their role lies on the tile directly
-      above the player and they don't have it already at their station.
-    - Work if the player is at their station with an ingredient to work on.
-
-    [?choose] is optional and only matters when a job finishes to choose the
-    tile for the finished item. If it is left out, the tile is chosen randomly.
-
-    Returns [true] if action is performed. Returns [false] and leaves [game]
-    unchanged if not performed, if no player in [game] has [p]'s role, if the
-    round is over, or if a finished item has no free tile to be placed on. *)
+(** [interact ?choose game p] does the interact action for the player with [p]'s
+    role. If an item they're allowed to pick up is directly above them and their
+    station's slot for it is empty, it moves to that slot. Otherwise, if they're
+    on their station's interact tile with a job to do, it adds one press; on the
+    last press, the finished item is placed on a free tile (a burger also adds 1
+    to the score). [?choose] picks that tile; random if left out. Returns [true]
+    if anything happened, [false] otherwise. *)
 
 val tick : ?choose:(int -> int) -> t -> unit
 (** [tick ?choose game] advances [game] by one second: [time_left] decreases by

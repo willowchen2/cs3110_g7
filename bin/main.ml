@@ -28,7 +28,9 @@ let init_pos_from_char = function
   | _ -> raise (Invalid_argument "invalid player role")
 
 let send_screen ?(floor_items = []) clients avatars =
-  let screen = "\027[H\027[2J\027[3J" ^ Display.update_map avatars ^ "\n" in
+  let screen =
+    "\027[H\027[2J\027[3J" ^ Display.update_map ~floor_items avatars ^ "\n"
+  in
   Lwt_list.iter_p
     (fun c ->
       Lwt.catch
@@ -40,7 +42,9 @@ let send_screen ?(floor_items = []) clients avatars =
 
 (* Turns floor items into emojis for the display. *)
 let ingredient_emojis (game_state : Game.t) =
-  List.map (fun (it, pos) -> (Order.emoji it, pos)) game_state.floor
+  List.map
+    (fun (it, pos) -> (Order.emoji it, pos))
+    (game_state.floor @ Game.station_items game_state)
 
 (*TO-DO: assign each client (client-address) to a player*)
 let handle_client (game_state : Game.t) (connected_clients : client list ref)
