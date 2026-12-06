@@ -14,16 +14,16 @@ let string_of_address = function
   | Unix.ADDR_UNIX path -> path
 
 let name_from_char = function
-  | "d" -> "dishwasher"
-  | "c" -> "chopper"
-  | "f" -> "fryer"
+  | "l" -> "lettucer"
+  | "t" -> "tomatoer"
+  | "g" -> "griller"
   | "a" -> "assembler"
   | _ -> raise (Invalid_argument "invalid player role")
 
 let init_pos_from_char = function
-  | "d" -> Display.start_pos Display.Lettucer
-  | "c" -> Display.start_pos Display.Tomatoer
-  | "f" -> Display.start_pos Display.Griller
+  | "l" -> Display.start_pos Display.Lettucer
+  | "t" -> Display.start_pos Display.Tomatoer
+  | "g" -> Display.start_pos Display.Griller
   | "a" -> Display.start_pos Display.Assembler
   | _ -> raise (Invalid_argument "invalid player role")
 
@@ -60,7 +60,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
   let times_up = Lwt.bind game_over_p (fun _ -> Lwt.return_unit) in
 
   let rec loop () =
-    let all_roles = [ "c"; "a"; "d"; "f" ] in
+    let all_roles = [ "l"; "a"; "t"; "g" ] in
     let occupied_roles =
       List.fold_left
         (fun acc (player : Player.t) ->
@@ -129,9 +129,9 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
             let player =
               Player.create (name_from_char line)
                 (match line with
-                | "d" -> Player.Dishwasher
-                | "c" -> Player.Chopper
-                | "f" -> Player.Fryer
+                | "l" -> Player.Lettucer
+                | "t" -> Player.Tomatoer
+                | "g" -> Player.Griller
                 | _ ->
                     Player.Assembler (* "a"; line was already checked above *))
                 (init_pos_from_char line)
@@ -145,7 +145,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
 
             (*check if all 4 players are added*)
             if List.length active_clients = 3 then begin
-              let timer_p = Lwt_unix.sleep 2. in
+              let timer_p = Lwt_unix.sleep 20000. in
               let _ =
                 Lwt.bind timer_p (fun () ->
                     Lwt.wakeup_later game_over_r true;
@@ -255,17 +255,17 @@ let p_main () =
 
   let rec loop () =
     print_endline
-      "What role do you want to play?: dishwasher (d), chopper (c), fryer (f), \n\
+      "What role do you want to play?: lettucer (l), tomatoer (t), griller (g), \n\
       \       assembler (a)";
     let%lwt role = Lwt_io.(read_line stdin) in
-    if role = "d" || role = "c" || role = "f" || role = "a" then begin
+    if role = "l" || role = "t" || role = "g" || role = "a" then begin
       game_state.players <-
         [
           Player.create (name_from_char role)
             (match role with
-            | "d" -> Player.Dishwasher
-            | "c" -> Player.Chopper
-            | "f" -> Player.Fryer
+            | "l" -> Player.Lettucer
+            | "t" -> Player.Tomatoer
+            | "g" -> Player.Griller
             | _ -> Player.Assembler)
             (init_pos_from_char role);
         ];
