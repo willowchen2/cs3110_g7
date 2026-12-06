@@ -86,25 +86,29 @@ let send_to_clients ?(floor_items = []) (msg : string) clients game_state =
         clients)
 
 let rec start_timer (game_state : Game.t) clients game_over_r =
-  if !phase <> Finished then begin
-    Game.tick game_state;
-    let%lwt () = Lwt_unix.sleep 1. in
+  let%lwt () = Lwt_unix.sleep 1. in
 
-    if game_state.time_left <= 0 then begin
-      phase := Finished;
-      Lwt.wakeup_later game_over_r true;
-      Lwt.return_unit
-    end
-    else begin
-      let%lwt () =
-        send_screen
-          ~floor_items:(ingredient_emojis game_state)
-          clients game_state
-      in
-      start_timer game_state clients game_over_r
-    end
-  end
-  else Lwt.return_unit (*?????*)
+  match !phase with
+  | Finished -> Lwt.return_unit
+  | Waiting | Paused -> start_timer game_state clients game_over_r
+  | Playing ->
+      Game.tick game_state;
+
+      if game_state.time_left <= 0 then begin
+        phase := Finished;
+        Lwt.wakeup_later game_over_r true;
+        Lwt.return_unit
+      end
+      else begin
+        let active_clients = List.filter (fun c -> c.role <> "") !clients in
+
+        let%lwt () =
+          send_screen
+            ~floor_items:(ingredient_emojis game_state)
+            active_clients game_state
+        in
+        start_timer game_state clients game_over_r
+      end
 
 (*TO-DO: assign each client (client-address) to a player*)
 let handle_client (game_state : Game.t) (connected_clients : client list ref)
@@ -204,7 +208,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                   phase := Playing;
                   Lwt.async (fun () ->
                       let%lwt () =
-                        start_timer game_state active_clients game_over_r
+                        start_timer game_state connected_clients game_over_r
                       in
                       Lwt.return_unit)
               | Paused -> phase := Playing
@@ -294,37 +298,51 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
               Lwt.return_unit
           | exn -> Lwt.fail exn))
     (fun () ->
-      (*cleanup code*)
-      (*why connected_clietns instead of active_clients?*)
+      (* Pause if an active player disconnected mid-game. *)
+      if current_client.role <> "" && !phase = Playing then phase := Paused;
+
+      (* Remove the player's avatar. *)
       game_state.players <-
         List.filter
           (fun player ->
             String.make 1 (Char.lowercase_ascii (Player.avatar player))
             <> current_client.role)
           game_state.players;
-      let active_clients =
-        List.filter (fun client -> client.role <> "") !connected_clients
-      in
+
+      (* Send game-over message to this client only. *)
       let%lwt () =
         if !phase = Finished then
-          send_to_clients
-            ~floor_items:(ingredient_emojis game_state)
-            (Display.render_game_over ~score:game_state.score)
-            active_clients game_state
+          Lwt.catch
+            (fun () ->
+              let%lwt () =
+                Lwt_io.write_line _client_out
+                  (Display.render_game_over ~score:game_state.score)
+              in
+              Lwt_io.flush _client_out)
+            (function
+              | Lwt_io.Channel_closed _
+              | Unix.Unix_error (Unix.EPIPE, _, _)
+              | Unix.Unix_error (Unix.ECONNRESET, _, _) -> Lwt.return_unit
+              | exn -> Lwt.fail exn)
         else Lwt.return_unit
       in
 
       let close_safely channel =
         Lwt.catch (fun () -> Lwt_io.close channel) (fun _ -> Lwt.return_unit)
       in
+
       let%lwt () = close_safely _client_out in
       let%lwt () = close_safely _client_in in
+
+      (* Remove the client after closing its connection. *)
+      connected_clients :=
+        List.filter (fun c -> c != current_client) !connected_clients;
 
       Lwt.return_unit)
 (*deals with disconnected clients; runs even after first one fails*)
 
 let p_main () =
-  let game_state : Game.t = Game.init ~time_left:2 () in
+  let game_state : Game.t = Game.init ~time_left:60 () in
 
   let (game_over_p, game_over_r) : bool Lwt.t * bool Lwt.u = Lwt.wait () in
 
