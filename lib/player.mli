@@ -1,9 +1,9 @@
 (** A player in the game: a name, a role, and a position on the map. *)
 
 type role =
-  | Lettucer
-  | Tomatoer
-  | Griller
+  | Dishwasher
+  | Chopper
+  | Fryer
   | Assembler
 
 type direction =

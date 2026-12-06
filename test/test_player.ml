@@ -5,7 +5,7 @@ open OUnit2
 open Cs3110_g7
 
 (* A starting player: Chopper at (5, 5). *)
-let p = Player.create "alice" Player.Lettucer (5, 5)
+let p = Player.create "alice" Player.Chopper (5, 5)
 
 (* Helper so failed tests print positions nicely. *)
 let string_of_pos (x, y) = Printf.sprintf "(%d, %d)" x y
