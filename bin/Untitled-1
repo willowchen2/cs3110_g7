@@ -1,0 +1,134 @@
+
+let handle_client (game_state : Game.t)
+    (connected_clients : Lwt_io.output_channel list ref) client_address
+    (_client_in, _client_out) =
+  connected_clients := _client_out :: !connected_clients;
+  let%lwt () =
+    Lwt_io.printlf "Connection from %s." (string_of_address client_address)
+  in
+
+  let rec loop () =
+    let all_roles = [ "c"; "a"; "d"; "f" ] in
+    let occupied_roles =
+      List.fold_left
+        (fun acc player -> player.role :: acc)
+        [] game_state.players
+    in
+    (*check to see what characters are left.*)
+    let remaining_roles =
+      List.filter (fun role -> not (List.mem role occupied_roles)) all_roles
+    in
+
+    let%lwt () =
+      Lwt_io.write_line _client_out
+        ("What role do you want to play?: "
+        ^ List.fold_left
+            (fun acc role -> acc ^ name_from_char role ^ "(" ^ role ^ "),")
+            "" remaining_roles)
+    in
+    let%lwt requested_role = Lwt_io.(read_line_opt _client_in) in
+
+    (* Recheck available roles after receiving input. *)
+    let occupied_roles =
+      List.fold_left
+        (fun acc player -> player.role :: acc)
+        [] game_state.players
+    in
+    let remaining_roles =
+      List.filter (fun role -> not (List.mem role occupied_roles)) all_roles
+    in
+
+    match requested_role with
+    | None -> Lwt.return_unit (*client disconnected cleanly?*)
+    | Some line ->
+        if List.mem line remaining_roles then begin
+          (*client entered valid role, then add client to players and start a
+            forever listening loop for more keyboard input*)
+          (*update other players that new role is taken*)
+          let rest_clients =
+            List.filter
+              (fun out -> out != _client_out)
+              !connected_clients
+          in
+          let%lwt () =
+            Lwt_list.iter_p
+              (fun out -> Lwt_io.(write_line out) ("Role taken: " ^ line))
+              rest_clients
+          in
+
+          let player =
+            {
+              role = line;
+              pos = init_pos_from_char line;
+              unlocked = line = "c";
+            }
+          in
+
+          game_state.players <- player :: game_state.players;
+
+          let avatars =
+            List.map
+              (fun player -> (player.role.[0], player.pos))
+              game_state.players
+          in
+          Display.render_screen avatars;
+
+          let%lwt () =
+            Lwt_list.iter_p
+              (fun out ->
+                Lwt_io.write_line out
+                  ("\027[H\027[2J\027[3J" ^ Display.update_map avatars))
+              !connected_clients
+          in
+
+          let rec listen_for_input () =
+            let%lwt input = Lwt_io.(read_line_opt _client_in) in
+            match input with
+            | None -> Lwt.return_unit (*client disconnected cleanly?*)
+            | Some key ->
+                let%lwt () =
+                  Lwt_io.printlf "Client %s entered: %s"
+                    (string_of_address client_address)
+                    key
+                in
+                (*send keyboard input of a certain player to game method*)
+                let valid_action = Game.process_move game_state player key in
+                let%lwt () =
+                  if not valid_action then
+                    Lwt_io.write_line _client_out
+                      "You entered an invalid input."
+                  else begin
+                    let avatars =
+                      List.map
+                        (fun player -> (player.role.[0], player.pos))
+                        game_state.players
+                    in
+                    Display.render_screen avatars;
+
+                    Lwt_list.iter_p
+                      (fun out ->
+                        Lwt_io.write_line out
+                          ("\027[H\027[2J\027[3J"
+                          ^ Display.update_map avatars))
+                      !connected_clients
+                  end
+                in
+                listen_for_input ()
+          in
+          listen_for_input ()
+        end
+        else begin
+          let%lwt () =
+            Lwt_io.write_line _client_out "You entered an invalid role."
+          in
+          loop ()
+        end
+  in
+  Lwt.finalize
+    (fun () -> loop ())
+    (fun () ->
+      connected_clients :=
+        List.filter
+          (fun out -> out != _client_out)
+          !connected_clients;
+      Lwt.return_unit)

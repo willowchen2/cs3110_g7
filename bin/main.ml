@@ -6,6 +6,12 @@ type client = {
   mutable role : string;
 }
 
+type states =
+  | Waiting
+  | Playing
+  | Paused (*when a player disconnects, wait until another player joins*)
+  | Finished
+
 let lo5000_address = Unix.ADDR_INET (Unix.inet_addr_any, 5000)
 
 let string_of_address = function
@@ -27,27 +33,85 @@ let init_pos_from_char = function
   | "a" -> Display.start_pos Display.Assembler
   | _ -> raise (Invalid_argument "invalid player role")
 
-let send_screen ?(floor_items = []) clients avatars =
-  let screen = "\027[H\027[2J\027[3J" ^ Display.update_map avatars ^ "\n" in
-  Lwt_list.iter_p
-    (fun c ->
-      Lwt.catch
-        (fun () ->
-          let%lwt () = Lwt_io.write c.output_channel screen in
-          Lwt_io.flush c.output_channel)
-        (fun _ -> Lwt.return_unit))
-    clients
+let get_avatars players =
+  List.map
+    (fun (player : Player.t) ->
+      (Char.lowercase_ascii (Player.avatar player), Player.position player))
+    players
 
 (* Turns floor items into emojis for the display. *)
 let ingredient_emojis (game_state : Game.t) =
   List.map (fun (it, pos) -> (Order.emoji it, pos)) game_state.floor
 
+let render_mutex = Lwt_mutex.create ()
+let phase = ref Waiting
+
+let send_screen ?(floor_items = []) clients (game_state : Game.t) =
+  Lwt_mutex.with_lock render_mutex (fun () ->
+      let avatars = get_avatars game_state.players in
+      let time_left_msg = "Time left: " ^ string_of_int game_state.time_left in
+      let screen =
+        "\027[H\027[2J\027[3J" ^ Display.update_map avatars ^ time_left_msg
+        ^ "\n"
+      in
+
+      Display.render_screen ~hud:time_left_msg avatars;
+
+      Lwt_list.iter_p
+        (fun c ->
+          Lwt.catch
+            (fun () ->
+              let%lwt () = Lwt_io.write c.output_channel screen in
+              Lwt_io.flush c.output_channel)
+            (function
+              | Unix.Unix_error (Unix.ECONNRESET, _, _)
+              | Unix.Unix_error (Unix.EPIPE, _, _)
+              | Lwt_io.Channel_closed _ ->
+                  if c.role <> "" && !phase = Playing then phase := Paused;
+
+                  Lwt.return_unit
+              | exn -> Lwt.fail exn))
+        clients)
+
+let send_to_clients ?(floor_items = []) (msg : string) clients game_state =
+  Lwt_mutex.with_lock render_mutex (fun () ->
+      Display.render_screen
+        ~floor_items:(ingredient_emojis game_state)
+        (get_avatars game_state.players);
+
+      Lwt_list.iter_p
+        (fun c ->
+          let%lwt () = Lwt_io.write_line c.output_channel msg in
+          Lwt_io.flush c.output_channel)
+        clients)
+
+let rec start_timer (game_state : Game.t) clients game_over_r =
+  if !phase <> Finished then begin
+    Game.tick game_state;
+    let%lwt () = Lwt_unix.sleep 1. in
+
+    if game_state.time_left <= 0 then begin
+      phase := Finished;
+      Lwt.wakeup_later game_over_r true;
+      Lwt.return_unit
+    end
+    else begin
+      let%lwt () =
+        send_screen
+          ~floor_items:(ingredient_emojis game_state)
+          clients game_state
+      in
+      start_timer game_state clients game_over_r
+    end
+  end
+  else Lwt.return_unit (*?????*)
+
 (*TO-DO: assign each client (client-address) to a player*)
 let handle_client (game_state : Game.t) (connected_clients : client list ref)
     (game_over_p : bool Lwt.t) (game_over_r : bool Lwt.u) client_address
     (_client_in, _client_out) =
-  connected_clients :=
-    { output_channel = _client_out; role = "" } :: !connected_clients;
+  let current_client = { output_channel = _client_out; role = "" } in
+  connected_clients := current_client :: !connected_clients;
 
   let%lwt () =
     Lwt_io.printlf "Connection from %s." (string_of_address client_address)
@@ -57,26 +121,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
 
   let rec loop () =
     let all_roles = [ "c"; "a"; "d"; "f" ] in
-    let occupied_roles =
-      List.fold_left
-        (fun acc (player : Player.t) ->
-          String.make 1 (Char.lowercase_ascii (Player.avatar player)) :: acc)
-        [] game_state.players
-    in
-    (*check to see what characters are left.*)
-    let remaining_roles =
-      List.filter (fun role -> not (List.mem role occupied_roles)) all_roles
-    in
-    if remaining_roles <> [] then begin
-      let%lwt () =
-        Lwt_io.write_line _client_out
-          ("What role do you want to play?: "
-          ^ List.fold_left
-              (fun acc role -> acc ^ name_from_char role ^ "(" ^ role ^ "),")
-              "" remaining_roles)
-      in
-      let%lwt requested_role = Lwt_io.(read_line_opt _client_in) in
-      (*print update *)
+    let remaining_roles () =
       let occupied_roles =
         List.fold_left
           (fun acc (player : Player.t) ->
@@ -87,9 +132,24 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
       let remaining_roles =
         List.filter (fun role -> not (List.mem role occupied_roles)) all_roles
       in
+      remaining_roles
+    in
+    let remaining_roles = remaining_roles () in
+
+    if remaining_roles <> [] then begin
+      let%lwt () =
+        Lwt_io.write_line _client_out
+          ("What role do you want to play?: "
+          ^ List.fold_left
+              (fun acc role -> acc ^ name_from_char role ^ "(" ^ role ^ "),")
+              "" remaining_roles)
+      in
+      let%lwt requested_role = Lwt_io.(read_line_opt _client_in) in
+      (*print update *)
 
       match requested_role with
-      | None -> Lwt.return_unit (*client disconnected cleanly?*)
+      | None ->
+          Lwt.return_unit (*if current_client.role <> "" then phase := Paused*)
       | Some line ->
           if List.mem line remaining_roles then begin
             (*client entered valid role, then add client to playes and start a
@@ -106,15 +166,13 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
               List.filter (fun role -> role <> line) remaining_roles
             in
 
-            let%lwt () =
-              Lwt_list.iter_p
-                (fun out ->
-                  Lwt_io.(write_line out.output_channel)
-                    ("Role taken: " ^ line ^ "\nAvailable Roles: "
-                    ^ String.concat ","
-                        (List.map name_from_char updated_remaining_roles)))
-                rest_clients
+            let msg =
+              "Role taken: " ^ line ^ "\nAvailable Roles: "
+              ^ String.concat ","
+                  (List.map name_from_char updated_remaining_roles)
             in
+
+            let%lwt () = send_to_clients msg rest_clients game_state in
 
             List.iter
               (fun client ->
@@ -140,37 +198,34 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
             game_state.players <- player :: game_state.players;
 
             (*check if all 4 players are added*)
-            if List.length active_clients = 3 then begin
-              let timer_p = Lwt_unix.sleep 2. in
-              let _ =
-                Lwt.bind timer_p (fun () ->
-                    Lwt.wakeup_later game_over_r true;
-                    Lwt.return ())
-              in
-              () (*cannot end a block in 'in'*)
-            end;
+            if List.length active_clients = 3 then
+              begin match !phase with
+              | Waiting ->
+                  phase := Playing;
+                  Lwt.async (fun () ->
+                      let%lwt () =
+                        start_timer game_state active_clients game_over_r
+                      in
+                      Lwt.return_unit)
+              | Paused -> phase := Playing
+              | Playing | Finished -> ()
+              end;
 
-            let avatars =
-              List.map
-                (fun (player : Player.t) ->
-                  ( Char.lowercase_ascii (Player.avatar player),
-                    Player.position player ))
-                game_state.players
-            in
-            Display.render_screen
-              ~floor_items:(ingredient_emojis game_state)
-              avatars;
-
+            (*let avatars = get_avatars game_state.players in
+              Display.render_screen ~floor_items:(ingredient_emojis game_state)
+              avatars;*)
             let%lwt () =
               send_screen
                 ~floor_items:(ingredient_emojis game_state)
-                active_clients avatars
+                active_clients game_state
             in
 
             let rec listen_for_input () =
               let%lwt input = Lwt_io.(read_char_opt _client_in) in
               match input with
-              | None -> Lwt.return_unit (*client disconnected cleanly?*)
+              | None ->
+                  if current_client.role <> "" then phase := Paused;
+                  Lwt.return_unit
               | Some ('\n' | '\r') -> listen_for_input () (*ignore enter*)
               | Some c ->
                   let key = String.make 1 c in
@@ -180,33 +235,28 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                       key
                   in
                   (*send keyboard input of a certain player to game method*)
-                  let valid_action = Game.process_move game_state player key in
                   let%lwt () =
-                    if not valid_action then
-                      Lwt_io.write_line _client_out
-                        "You entered an invalid input."
+                    if !phase <> Playing then
+                      Lwt_io.write_line _client_out "Waiting for 4 players ..."
                     else begin
-                      let avatars =
-                        List.map
-                          (fun (player : Player.t) ->
-                            ( Char.lowercase_ascii (Player.avatar player),
-                              Player.position player ))
-                          game_state.players
+                      let valid_action =
+                        Game.process_move game_state player key
                       in
-                      Display.render_screen
-                        ~floor_items:(ingredient_emojis game_state)
-                        avatars;
+                      if not valid_action then
+                        Lwt_io.write_line _client_out
+                          "You entered an invalid input."
+                      else begin
+                        let active_clients =
+                          List.filter
+                            (fun client -> client.role <> "")
+                            !connected_clients
+                        in
 
-                      let active_clients =
-                        List.filter
-                          (fun client -> client.role <> "")
-                          !connected_clients
-                      in
-
-                      send_screen
-                        ~floor_items:(ingredient_emojis game_state)
-                        active_clients
-                        avatars (*send this only to active clients*)
+                        send_screen
+                          ~floor_items:(ingredient_emojis game_state)
+                          active_clients
+                          game_state (*send this only to active clients*)
+                      end
                     end
                   in
                   listen_for_input ()
@@ -230,20 +280,51 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
     end
   in
   Lwt.finalize
-    (fun () -> Lwt.pick [ loop (); times_up ])
     (fun () ->
-      let%lwt () = Lwt_io.close _client_out in
-      let%lwt () = Lwt_io.close _client_in in
-
-      connected_clients :=
+      Lwt.catch
+        (fun () -> Lwt.pick [ loop (); Lwt.protected times_up ])
+          (*what deos protected do?*)
+        (function
+          | Unix.Unix_error (Unix.ECONNRESET, _, _)
+          | Unix.Unix_error (Unix.EPIPE, _, _)
+          | Lwt_io.Channel_closed _ ->
+              if current_client.role <> "" && !phase = Playing then
+                (*when is begin,end needed*)
+                phase := Paused;
+              Lwt.return_unit
+          | exn -> Lwt.fail exn))
+    (fun () ->
+      (*cleanup code*)
+      (*why connected_clietns instead of active_clients?*)
+      game_state.players <-
         List.filter
-          (fun out -> out.output_channel != _client_out)
-          !connected_clients;
+          (fun player ->
+            String.make 1 (Char.lowercase_ascii (Player.avatar player))
+            <> current_client.role)
+          game_state.players;
+      let active_clients =
+        List.filter (fun client -> client.role <> "") !connected_clients
+      in
+      let%lwt () =
+        if !phase = Finished then
+          send_to_clients
+            ~floor_items:(ingredient_emojis game_state)
+            (Display.render_game_over ~score:game_state.score)
+            active_clients game_state
+        else Lwt.return_unit
+      in
+
+      let close_safely channel =
+        Lwt.catch (fun () -> Lwt_io.close channel) (fun _ -> Lwt.return_unit)
+      in
+      let%lwt () = close_safely _client_out in
+      let%lwt () = close_safely _client_in in
+
       Lwt.return_unit)
 (*deals with disconnected clients; runs even after first one fails*)
 
 let p_main () =
-  let game_state = Game.init () in
+  let game_state : Game.t = Game.init ~time_left:2 () in
 
   let (game_over_p, game_over_r) : bool Lwt.t * bool Lwt.u = Lwt.wait () in
 
@@ -279,12 +360,7 @@ let p_main () =
   Random.self_init ();
   List.iter (fun it -> ignore (Game.spawn_item game_state it)) Order.spawnable;
 
-  let avatars =
-    List.map
-      (fun (player : Player.t) ->
-        (Char.lowercase_ascii (Player.avatar player), Player.position player))
-      game_state.players
-  in
+  let avatars = get_avatars game_state.players in
   Display.render_screen ~floor_items:(ingredient_emojis game_state) avatars;
 
   let server_player = List.hd game_state.players in
@@ -301,19 +377,23 @@ let p_main () =
   let rec loop () =
     let%lwt c = Lwt_io.(read_char stdin) in
 
-    if c = 'q' then Lwt.return_unit
+    if c = 'q' then begin
+      phase := Finished;
+      (match Lwt.state game_over_p with
+      | Lwt.Sleep -> Lwt.wakeup_later game_over_r true
+      | _ -> ());
+      Lwt.return_unit
+    end
+    else if !phase <> Playing then begin
+      let%lwt () = Lwt_io.printl "Game paused: Waiting for 4 players" in
+      loop ()
+    end
     else begin
       let valid_action =
         Game.process_move game_state server_player (String.make 1 c)
       in
       if valid_action then begin
-        let avatars =
-          List.map
-            (fun (player : Player.t) ->
-              ( Char.lowercase_ascii (Player.avatar player),
-                Player.position player ))
-            game_state.players
-        in
+        let avatars = get_avatars game_state.players in
         Display.render_screen
           ~floor_items:(ingredient_emojis game_state)
           avatars;
@@ -325,7 +405,7 @@ let p_main () =
         let%lwt () =
           send_screen
             ~floor_items:(ingredient_emojis game_state)
-            active_clients avatars
+            active_clients game_state
         in
         loop ()
       end
@@ -334,11 +414,24 @@ let p_main () =
     (*keep on accepting user input unless user enters exit*)
     (*tiem is up*)
   in
-  (*why is ti okay to jsut do this?*)
-  let%lwt () = Lwt.pick [ loop (); timer_p ] in
 
-  let%lwt () = Lwt_io.printl "Shutting down." in
-  Lwt_io.shutdown_server server
+  let rec wait_for_clients () =
+    if !connected_clients <> [] then begin
+      let%lwt _ = Lwt_unix.sleep 0.01 in
+      wait_for_clients ()
+    end
+    else Lwt.return_unit
+  in
+
+  let%lwt () = Lwt.pick [ loop (); Lwt.protected timer_p ] in
+  let%lwt () = Lwt_io.shutdown_server server in
+  let%lwt () = wait_for_clients () in
+
+  match Lwt.state timer_p with
+  | Lwt.Return _ ->
+      Lwt_io.printl (Display.render_game_over ~score:game_state.score)
+  | Lwt.Sleep -> Lwt_io.printl "Exiting Game."
+  | Lwt.Fail _ -> failwith "Error counting time"
 
 let run_client host =
   let%lwt ic, oc =
@@ -375,3 +468,11 @@ let () =
   match Array.to_list Sys.argv with
   | _ :: "client" :: host :: _ -> Lwt_main.run (run_client host)
   | _ -> Lwt_main.run (p_main ())
+
+(*to do: fix clients shoudl exit when time is up when client disconnnects, then
+  dletet heri avavtar form game whenever items change posiiton ont eh map,
+  rerender ot all clients players cnat plau until evveryon ergister difference
+  betwene playing and moving*)
+
+(*to do: finish cs3110 rev notes physics rev exam and all hws englih essay math
+  hw physics hw math prac probs*)
