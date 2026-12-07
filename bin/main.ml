@@ -50,11 +50,19 @@ let phase = ref Waiting
 
 let make_hud ~role (game_state : Game.t) =
   let role_line =
+    let r = name_from_char role in
+    let desc =
+      if r = "lettucer" then "Your job: pick up 🥗 (press E x5 to chop)"
+      else if r = "tomatoer" then "Your job: pick up 🍅 (press E x5 to slice)"
+      else if r = "griller" then "Your job: pick up 🥩 (press E x5 to grill)"
+      else "Your job: pick up 🥬, 🔴, 🍖, 🍞 (press E x5 to assemble)"
+    in
     if role = "" then ""
     else
       Printf.sprintf "You are: %s %s (%s)\n" (name_from_char role)
         (Display.avatar_to_emoji role.[0])
         role
+      ^ desc ^ "\n"
   in
   let burgers =
     if game_state.score = 0 then "None yet"
