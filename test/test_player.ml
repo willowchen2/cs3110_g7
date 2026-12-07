@@ -73,8 +73,9 @@ let role_string_tests =
         (Player.role_to_string Player.Tomatoer)
         ~printer:Fun.id );
     ( "fryer" >:: fun _ ->
-      assert_equal "Griller" (Player.role_to_string Player.Griller) ~printer:Fun.id
-    );
+      assert_equal "Griller"
+        (Player.role_to_string Player.Griller)
+        ~printer:Fun.id );
     ( "assembler" >:: fun _ ->
       assert_equal "Assembler"
         (Player.role_to_string Player.Assembler)
@@ -88,8 +89,8 @@ let next_role_tests =
     ( "nobody has a role: first is Dishwasher" >:: fun _ ->
       assert_equal (Some Player.Lettucer) (Player.next_role []) );
     ( "skips taken roles" >:: fun _ ->
-      assert_equal (Some Player.Tomatoer)
-        (Player.next_role [ Player.Lettucer ]) );
+      assert_equal (Some Player.Tomatoer) (Player.next_role [ Player.Lettucer ])
+    );
     ( "finds a gap in the middle" >:: fun _ ->
       assert_equal (Some Player.Tomatoer)
         (Player.next_role [ Player.Lettucer; Player.Griller ]) );
@@ -100,8 +101,9 @@ let next_role_tests =
     ( "all four taken: None" >:: fun _ ->
       assert_equal None
         (Player.next_role
-           [ Player.Lettucer; Player.Tomatoer; Player.Griller; Player.Assembler ])
-    );
+           [
+             Player.Lettucer; Player.Tomatoer; Player.Griller; Player.Assembler;
+           ]) );
   ]
 
 (* ---------- can_pick_up ---------- *)

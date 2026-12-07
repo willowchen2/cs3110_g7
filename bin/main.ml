@@ -365,7 +365,7 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
       Lwt.return_unit)
 
 let p_main () =
-  let game_state : Game.t = Game.init ~time_left:60 () in
+  let game_state : Game.t = Game.init ~time_left:180 () in
   let (game_over_p, game_over_r) : bool Lwt.t * bool Lwt.u = Lwt.wait () in
   let timer_p = Lwt.bind game_over_p (fun _ -> Lwt.return_unit) in
   print_endline Display.instructions_banner;
