@@ -3,19 +3,10 @@
    owns one [Game.t] and changes it in response to player input and the passing
    of time. *)
 
-type station_state = {
-  station : Display.station;
-  mutable slot : Order.item option;
-  mutable presses : int;
-}
-(** [station_state] keeps track of what kind of station it is, the item sitting
-    in it (potentially none), and how many times the interact key has been
-    pressed on the current job*)
-
 type t = {
   mutable players : Player.t list;
   mutable floor : (Order.item * Display.pos) list;
-  stations : station_state list;
+  stations : Station.t list;
   mutable score : int;
   mutable time_left : int;
 }
@@ -26,13 +17,9 @@ let round_length = 300
 (** [interact_key] is the key that picks up items and works at a station, currently "e". *)
 let interact_key = "e"
 
-(** [presses_needed] is how many interact presses a station needs to finish one
-    job, currently 5. *)
-let presses_needed = 5 
-
 (* ---------- private helpers (not in game.mli) ---------- *)
 
-(* [direction_of_key key] returns the one square change in position as (dx, dy)
+(** [direction_of_key key] returns the one square change in position as (dx, dy)
    for a movement key, or [None] if [key] isn't a movement key. *)
 let direction_of_key = function
   | "w" -> Some Player.Up
@@ -41,15 +28,14 @@ let direction_of_key = function
   | "d" -> Some Player.Right
   | _ -> None
 
-(* [station_kind_of_role r] is the station a player with role [r] works at.
-   TEMPORARY: remove once Player's roles are renamed to match the stations. *)
+(** [station_kind_of_role r] is the station a player with role [r] works at. *)
 let station_kind_of_role = function
   | Player.Lettucer -> Display.Lettucer
   | Player.Tomatoer -> Display.Tomatoer
   | Player.Griller -> Display.Griller
   | Player.Assembler -> Display.Assembler
 
-(* [same_player p q] is true if [p] and [q] have the same role, i.e. they are
+(** [same_player p q] is true if [p] and [q] have the same role, i.e. they are
    the same player in the game. *)
 let same_player p q = Player.role p = Player.role q
 
@@ -58,7 +44,7 @@ let same_player p q = Player.role p = Player.role q
    rather than [p] because [p] may be an outdated copy. *)
 let find_player game p = List.find_opt (same_player p) game.players
 
-(* [item_at game pos] is true if some item is lying on the floor at [pos]. *)
+(** [item_at game pos] is true if some item is lying on the floor at [pos]. *)
 let item_at game pos = List.exists (fun (_, q) -> q = pos) game.floor
 
 (* [occupied game pos] returns true if the given [pos] coordinates are already
@@ -67,16 +53,16 @@ let occupied game pos =
   List.exists (fun q -> Player.position q = pos) game.players
 
 
-(* [remove_floor_item game pos] removes the floor item at [pos], if any. *)
+(** [remove_floor_item game pos] removes the floor item at [pos], if any. *)
 let remove_floor_item game pos =
   game.floor <- List.filter (fun (_, q) -> q <> pos) game.floor
 
-(* [assembly_sections game] is the assembly station's sections, left to right
+(** [assembly_sections game] is the assembly station's sections, left to right
    (the order they appear in [Display.stations]). *)
 let assembly_sections game =
-  List.filter (fun s -> s.station.Display.kind = Display.Assembler) game.stations
+  List.filter (fun s -> Station.kind s = Display.Assembler) game.stations
 
-(* [section_for game it] is the assembly section that holds burger part [it]:
+(** [section_for game it] is the assembly section that holds burger part [it]:
    the i-th section holds the i-th item of [Order.burger_parts]. [None] if
    [it] is not a burger part. *)
 let section_for game it =
@@ -88,27 +74,15 @@ let section_for game it =
   | None -> None
   | Some i -> List.nth_opt (assembly_sections game) i
 
-(* [can_pick_up kind it] is true if a player at a station of kind [kind] may
-   pick up [it]. TEMPORARY until Gurnoor's pick-up rules exist. *)
-let can_pick_up kind it =
-  match (kind, it) with
-  | Display.Lettucer, Order.Ingredient (Order.Lettuce, Order.Raw)
-  | Display.Tomatoer, Order.Ingredient (Order.Tomato, Order.Raw)
-  | Display.Griller, Order.Ingredient (Order.Patty, Order.Raw) ->
-      true
-  | Display.Assembler, _ -> Order.is_burger_part it
-  | _ -> false
-
-(* [destination game kind it] is the station slot that [it] goes to when a
-   player at a station of kind [kind] picks it up, or [None] if they can't. *)
-let destination game kind it =
-  if not (can_pick_up kind it) then None
+(** [destination game role it] is the station that [it] goes to when a player
+   with role [role] picks it up, or [None] if they can't. *)
+let destination game role it =
+  if not (Player.can_pick_up role it) then None
   else
-    match kind with
+    match station_kind_of_role role with
     | Display.Assembler -> section_for game it
-    | _ ->
-        List.find_opt (fun s -> s.station.Display.kind = kind) game.stations
-
+    | kind -> List.find_opt (fun s -> Station.kind s = kind) game.stations
+    
 (* ---------- functions in game.mli ---------- *)
 
 (** [init ?time_left ()] is a new round with no players, nothing on the floor,
@@ -116,17 +90,18 @@ let destination game kind it =
     (used mostly for testing purposes; normally leave out to default to
     [round_length]). Requires: [time_left >= 0]. *)
 let init ?(time_left = round_length) () =
-  { players = []; floor = [];     stations =
-      List.map
-        (fun st -> { station = st; slot = None; presses = 0 })
-        Display.stations; score = 0; time_left }
+  { players = [];
+    floor = [];
+    stations = List.map Station.create Display.stations;
+    score = 0;
+    time_left }
 
 (** [station_items game] is every item held in a
     station slot in [game], paired with the position of the station tile it
     belongs to. For the assembly station, each part is paired with the position
     of its own section. *)
 let station_items (game : t) =   List.filter_map
-    (fun s -> Option.map (fun it -> (it, s.station.Display.pos)) s.slot)
+    (fun s -> Option.map (fun it -> (it, Station.position s)) (Station.slot s))
     game.stations
 
 (** [station_progress game] is [(pos, presses, needed)] for every station in
@@ -136,11 +111,8 @@ let station_items (game : t) =   List.filter_map
 let station_progress game =
   List.filter_map
     (fun s ->
-      if s.presses > 0 then
-        Some
-          ( s.station.Display.pos,
-            s.presses,
-            presses_needed )
+      if Station.presses s > 0 then
+        Some (Station.position s, Station.presses s, Station.presses_needed)
       else None)
     game.stations
 
@@ -229,10 +201,8 @@ let try_pick_up game kind (x, y) =
   | None -> false
   | Some (it, _) -> (
       match destination game kind it with
-      | Some s when s.slot = None ->
+      | Some s when Station.put s it ->
           remove_floor_item game above;
-          s.slot <- Some it;
-          s.presses <- 0;
           true
       | _ -> false)
 
@@ -240,44 +210,36 @@ let try_pick_up game kind (x, y) =
    [s]. On the last press, the processed item is placed on the floor and the
    slot is emptied. *)
 let work_prep ~choose game s =
-  match s.slot with
+  match Station.output s with
   | None -> false
-  | Some it -> (
-      match Order.process it with
-      | None -> false
-      | Some out ->
-          if s.presses + 1 < presses_needed then begin
-            s.presses <- s.presses + 1;
-            true
-          end
-          else if spawn_item ~choose game out then begin
-            s.slot <- None;
-            s.presses <- 0;
-            true
-          end
-          else false)
+  | Some out ->
+      if not (Station.is_last_press s) then begin
+        Station.add_press s;
+        true
+      end
+      else if spawn_item ~choose game out then begin
+        Station.clear s;
+        true
+      end
+      else false
 
 (* [work_assembly ~choose game] presses once at the assembly station. Only
    counts when all four sections are filled; the count is kept on the first
    section. On the last press, a burger is placed on the floor, every section
    is emptied, and the score goes up by 1. *)
-let work_assembly ~choose:_ game =
+let work_assembly game =
   let sections = assembly_sections game in
-  let parts = List.filter_map (fun s -> s.slot) sections in
+  let parts = List.filter_map Station.slot sections in
   match sections with
   | [] -> false
   | counter :: _ ->
       if not (Order.can_assemble parts) then false
-      else if counter.presses + 1 < presses_needed then begin
-        counter.presses <- counter.presses + 1;
+      else if not (Station.is_last_press counter) then begin
+        Station.add_press counter;
         true
       end
       else begin
-        List.iter
-          (fun s ->
-            s.slot <- None;
-            s.presses <- 0)
-          sections;
+        List.iter Station.clear sections;
         game.score <- game.score + 1;
         true
       end
@@ -288,11 +250,11 @@ let try_work ~choose game kind pos =
   match Display.station_at_interact pos with
   | Some st when st.Display.kind = kind -> (
       match kind with
-      | Display.Assembler -> work_assembly ~choose game
+      | Display.Assembler -> work_assembly game
       | _ -> (
           match
             List.find_opt
-              (fun s -> s.station.Display.pos = st.Display.pos)
+              (fun s -> Station.position s = st.Display.pos)
               game.stations
           with
           | Some s -> work_prep ~choose game s
@@ -312,9 +274,10 @@ let try_work ~choose game kind pos =
     match find_player game p with
     | None -> false
     | Some cur ->
-        let kind = station_kind_of_role (Player.role cur) in
+        let role = Player.role cur in
+        let kind = station_kind_of_role role in
         let x, y = Player.position cur in
-        if item_at game (x, y - 1) then try_pick_up game kind (x, y)
+        if item_at game (x, y - 1) then try_pick_up game role (x, y)
         else try_work ~choose game kind (x, y)
 
 (** [process_move game p key] handles one keypress from the player with [p]'s
