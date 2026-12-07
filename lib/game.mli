@@ -3,19 +3,10 @@
    owns one [Game.t] and changes it in response to player input and the passing
    of time. *)
 
-type station_state = {
-  station : Display.station;
-  mutable slot : Order.item option;
-  mutable presses : int;
-}
-(** [station_state] keeps track of what kind of station it is, the item sitting
-    in it (potentially none), and how many times the interact key has been
-    pressed on the current job*)
-
 type t = {
   mutable players : Player.t list;
   mutable floor : (Order.item * Display.pos) list;
-  stations : station_state list;
+  stations : Station.t list;
   mutable score : int;
   mutable time_left : int;
 }
@@ -27,10 +18,6 @@ val round_length : int
 val interact_key : string
 (** [interact_key] is the key that picks up items and works at a station,
     currently "e". *)
-
-val presses_needed : int
-(** [presses_needed] is how many interact presses a station needs to finish one
-    job, currently 5. *)
 
 val init : ?time_left:int -> unit -> t
 (** [init ?time_left ()] is a new round with no players, nothing on the floor,
