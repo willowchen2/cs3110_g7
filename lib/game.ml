@@ -326,17 +326,33 @@ let process_move (game: t) (p: Player.t) (key : string) =
   if String.trim key = interact_key then interact game p
   else move_player game p key
 
-(** [tick ?choose game] advances [game] by one second: [time_left] decreases by
-    1, and each item in [Order.spawnable] that is not currently on the floor is
-    placed based on [?choose] which is an optional way to choose the tiles and
-    if left out, tiles are randomly chosen. Does nothing if the round is already
+(** [extra_spawns_by elapsed] is how many extra items have spawned [elapsed]
+   seconds into a round. The spawn rate grows steadily from 0 at the start to
+   1 item every 3 seconds at the end, so halfway it is half that speed. *)
+let extra_spawns_by elapsed = elapsed * elapsed / (6 * round_length)
+
+(** [tick ?choose game] advances [game] by one second: [time_left] decreases
+    by 1, any raw item missing from the floor is replaced, and extra random raw
+    items spawn at a rate that grows from none at the start to one every 3
+    seconds at the end of a [round_length] round. [?choose] picks tiles and
+    which extra items spawn; random if left out. Does nothing if the round is
     over. *)
 let tick ?(choose = Random.int) game =
   if not (is_over game) then begin
+    let before = extra_spawns_by (max 0 (round_length - game.time_left)) in
     game.time_left <- game.time_left - 1;
+    let after = extra_spawns_by (max 0 (round_length - game.time_left)) in
+    (* keep at least one of each raw item on the floor *)
     List.iter
       (fun it ->
         if not (List.exists (fun (i, _) -> i = it) game.floor) then
           ignore (spawn_item ~choose game it))
-      Order.spawnable
+      Order.spawnable;
+    (* extra random raw items, more and more often as the round goes on *)
+    for _ = 1 to after - before do
+      let it =
+        List.nth Order.spawnable (choose (List.length Order.spawnable))
+      in
+      ignore (spawn_item ~choose game it)
+    done
   end

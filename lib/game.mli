@@ -93,7 +93,8 @@ val interact : ?choose:(int -> int) -> t -> Player.t -> bool
 
 val tick : ?choose:(int -> int) -> t -> unit
 (** [tick ?choose game] advances [game] by one second: [time_left] decreases by
-    1, and each item in [Order.spawnable] that is not currently on the floor is
-    placed based on [?choose] which is an optional way to choose the tiles and
-    if left out, tiles are randomly chosen. Does nothing if the round is already
+    1, any raw item missing from the floor is replaced, and extra random raw
+    items spawn at a rate that grows from none at the start to one every 3
+    seconds at the end of a [round_length] round. [?choose] picks tiles and
+    which extra items spawn; random if left out. Does nothing if the round is
     over. *)

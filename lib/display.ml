@@ -40,7 +40,7 @@ let tile_to_emoji = function
   | 'L' -> "🔪"
   | 'T' -> "🪓"
   | 'G' -> "🔥"
-  | 'A' -> "🍔"
+  | 'A' -> "🥣"
   | ' ' -> "  "
   | c -> String.make 1 c ^ " "
 
@@ -144,8 +144,8 @@ let instructions_banner =
      Welcome to CamlChefs! Work together to prep & assemble burgers before the \
      clock runs out:\n\
      • Move: WASD | Interact/Pick up/Drop: E, do it x5 at your station | Quit: \
-     Ctrl+C\n\
-     • Roles: 👩‍🌾 Lettucer (🔪), 👨‍🎨 Tomatoer (🪓), 👩‍🍳 Griller (🔥), 🤖 Assembler (🍔)\n\
+     Q or Ctrl+C\n\
+     • Roles: 👩‍🌾 Lettucer (🔪), 👨‍🎨 Tomatoer (🪓), 👩‍🍳 Griller (🔥), 🤖 Assembler (🥣)\n\
      ----------------------------------------------------------------------------------------------"
 
 let render_screen ?(station_items = []) ?(floor_items = []) ?(hud = "") avatars
