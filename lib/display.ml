@@ -40,7 +40,7 @@ let tile_to_emoji = function
   | 'L' -> "🔪"
   | 'T' -> "🪓"
   | 'G' -> "🔥"
-  | 'A' -> "🍔"
+  | 'A' -> "🥣"
   | ' ' -> "  "
   | c -> String.make 1 c ^ " "
 
@@ -94,9 +94,9 @@ let start_pos = function
 
 let avatar_to_emoji c =
   match Char.lowercase_ascii c with
-  | 'l' | 'd' -> "👩‍🍳"
-  | 't' | 'c' -> "👨‍🍳"
-  | 'g' | 'f' -> "🧑‍🍳"
+  | 'l' | 'd' -> "👩‍🌾"
+  | 't' | 'c' -> "👨‍🎨"
+  | 'g' | 'f' -> "👩‍🍳"
   | 'a' -> "🤖"
   | _ -> String.make 1 c ^ " "
 
@@ -133,14 +133,28 @@ let render_game_over ~score =
      Press Ctrl+C to exit.\n"
     score
 
+let game_title =
+  "====================================================================\n\
+  \                         🐪🍔  CamlChefs  🍔🐪                        \n\
+   ====================================================================\n"
+
+let instructions_banner =
+  game_title
+  ^ "\n\
+     Welcome to CamlChefs! Work together to prep & assemble burgers before the \
+     clock runs out:\n\
+     • Move: WASD | Interact/Pick up/Drop: E, do it x5 at your station | Quit: \
+     Q or Ctrl+C\n\
+     • Roles: 👩‍🌾 Lettucer (🔪), 👨‍🎨 Tomatoer (🪓), 👩‍🍳 Griller (🔥), 🤖 Assembler (🥣)\n\
+     ----------------------------------------------------------------------------------------------"
+
 let render_screen ?(station_items = []) ?(floor_items = []) ?(hud = "") avatars
     =
   print_string "\027[H\027[2J\027[3J";
-  if hud <> "" then (
-    print_endline hud;
-    print_newline ());
+  print_endline game_title;
   print_string (update_map ~station_items ~floor_items avatars);
   print_newline ();
+  if hud <> "" then print_endline hud;
   flush stdout
 
 let enable_raw_mode () =

@@ -44,9 +44,9 @@ let direction_of_key = function
 (* [station_kind_of_role r] is the station a player with role [r] works at.
    TEMPORARY: remove once Player's roles are renamed to match the stations. *)
 let station_kind_of_role = function
-  | Player.Chopper -> Display.Lettucer
-  | Player.Dishwasher -> Display.Tomatoer
-  | Player.Fryer -> Display.Griller
+  | Player.Lettucer -> Display.Lettucer
+  | Player.Tomatoer -> Display.Tomatoer
+  | Player.Griller -> Display.Griller
   | Player.Assembler -> Display.Assembler
 
 (* [same_player p q] is true if [p] and [q] have the same role, i.e. they are
@@ -261,7 +261,7 @@ let work_prep ~choose game s =
    counts when all four sections are filled; the count is kept on the first
    section. On the last press, a burger is placed on the floor, every section
    is emptied, and the score goes up by 1. *)
-let work_assembly ~choose game =
+let work_assembly ~choose:_ game =
   let sections = assembly_sections game in
   let parts = List.filter_map (fun s -> s.slot) sections in
   match sections with
@@ -272,7 +272,7 @@ let work_assembly ~choose game =
         counter.presses <- counter.presses + 1;
         true
       end
-      else if spawn_item ~choose game Order.Burger then begin
+      else begin
         List.iter
           (fun s ->
             s.slot <- None;
@@ -281,8 +281,7 @@ let work_assembly ~choose game =
         game.score <- game.score + 1;
         true
       end
-      else false
-
+  
 (* [try_work ~choose game kind pos] presses once at the station whose interact
    tile is [pos], if that station is of kind [kind]. *)
 let try_work ~choose game kind pos =
@@ -326,17 +325,33 @@ let process_move (game: t) (p: Player.t) (key : string) =
   if String.trim key = interact_key then interact game p
   else move_player game p key
 
-(** [tick ?choose game] advances [game] by one second: [time_left] decreases by
-    1, and each item in [Order.spawnable] that is not currently on the floor is
-    placed based on [?choose] which is an optional way to choose the tiles and
-    if left out, tiles are randomly chosen. Does nothing if the round is already
+(** [extra_spawns_by elapsed] is how many extra items have spawned [elapsed]
+   seconds into a round. The spawn rate grows steadily from 0 at the start to
+   1 item every 3 seconds at the end, so halfway it is half that speed. *)
+let extra_spawns_by elapsed = elapsed * elapsed / (6 * round_length)
+
+(** [tick ?choose game] advances [game] by one second: [time_left] decreases
+    by 1, any raw item missing from the floor is replaced, and extra random raw
+    items spawn at a rate that grows from none at the start to one every 3
+    seconds at the end of a [round_length] round. [?choose] picks tiles and
+    which extra items spawn; random if left out. Does nothing if the round is
     over. *)
 let tick ?(choose = Random.int) game =
   if not (is_over game) then begin
+    let before = extra_spawns_by (max 0 (round_length - game.time_left)) in
     game.time_left <- game.time_left - 1;
+    let after = extra_spawns_by (max 0 (round_length - game.time_left)) in
+    (* keep at least one of each raw item on the floor *)
     List.iter
       (fun it ->
         if not (List.exists (fun (i, _) -> i = it) game.floor) then
           ignore (spawn_item ~choose game it))
-      Order.spawnable
+      Order.spawnable;
+    (* extra random raw items, more and more often as the round goes on *)
+    for _ = 1 to after - before do
+      let it =
+        List.nth Order.spawnable (choose (List.length Order.spawnable))
+      in
+      ignore (spawn_item ~choose game it)
+    done
   end
