@@ -133,6 +133,15 @@ let rec start_timer (game_state : Game.t) clients game_over_r =
         start_timer game_state clients game_over_r
       end
 
+let make_player line =
+  Player.create (name_from_char line)
+    (match line with
+    | "l" -> Player.Lettucer
+    | "t" -> Player.Tomatoer
+    | "g" -> Player.Griller
+    | _ -> Player.Assembler)
+    (init_pos_from_char line)
+
 let handle_client (game_state : Game.t) (connected_clients : client list ref)
     (game_over_p : bool Lwt.t) (game_over_r : bool Lwt.u) client_address
     (_client_in, _client_out) =
@@ -175,7 +184,10 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
       match requested_role with
       | None -> Lwt.return_unit
       | Some line ->
-          if List.mem line remaining_roles then begin
+          if
+            List.mem line remaining_roles
+            && Game.add_player game_state (make_player line)
+          then begin
             let rest_clients =
               List.filter
                 (fun client ->
@@ -205,21 +217,11 @@ let handle_client (game_state : Game.t) (connected_clients : client list ref)
                 if client.output_channel == _client_out then client.role <- line)
               !connected_clients;
 
-            let player =
-              Player.create (name_from_char line)
-                (match line with
-                | "l" -> Player.Lettucer
-                | "t" -> Player.Tomatoer
-                | "g" -> Player.Griller
-                | _ -> Player.Assembler)
-                (init_pos_from_char line)
-            in
+            let player = make_player line in
 
             let active_clients =
               List.filter (fun client -> client.role <> "") !connected_clients
             in
-
-            game_state.players <- player :: game_state.players;
 
             (* Check if all 4 players (server + 3 clients) are ready *)
             if List.length active_clients = 3 then
