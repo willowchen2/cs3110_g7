@@ -261,7 +261,7 @@ let work_prep ~choose game s =
    counts when all four sections are filled; the count is kept on the first
    section. On the last press, a burger is placed on the floor, every section
    is emptied, and the score goes up by 1. *)
-let work_assembly ~choose game =
+let work_assembly ~choose:_ game =
   let sections = assembly_sections game in
   let parts = List.filter_map (fun s -> s.slot) sections in
   match sections with
@@ -272,7 +272,7 @@ let work_assembly ~choose game =
         counter.presses <- counter.presses + 1;
         true
       end
-      else if spawn_item ~choose game Order.Burger then begin
+      else begin
         List.iter
           (fun s ->
             s.slot <- None;
@@ -281,8 +281,7 @@ let work_assembly ~choose game =
         game.score <- game.score + 1;
         true
       end
-      else false
-
+  
 (* [try_work ~choose game kind pos] presses once at the station whose interact
    tile is [pos], if that station is of kind [kind]. *)
 let try_work ~choose game kind pos =
