@@ -22,6 +22,15 @@ type station = {
     adjacent standing tile [interact_tile] required to use it, and its base map
     character [symbol]. *)
 
+val avatar_to_emoji : char -> string
+(**[avatar_to_emoji] match selected avatar/player to the representative emoji*)
+
+
+val instructions_banner : string
+(**[instructions_banner] exposes the game instruction banner for use outside of this module*)
+val game_title : string
+(**[game_title] exposes the title string for use outside of this module*)
+
 val kitchen_map : string list
 (** [kitchen_map] is a list of strings (one per row) representing the kitchen
     map. *)

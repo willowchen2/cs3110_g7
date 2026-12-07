@@ -44,9 +44,9 @@ let direction_of_key = function
 (* [station_kind_of_role r] is the station a player with role [r] works at.
    TEMPORARY: remove once Player's roles are renamed to match the stations. *)
 let station_kind_of_role = function
-  | Player.Chopper -> Display.Lettucer
-  | Player.Dishwasher -> Display.Tomatoer
-  | Player.Fryer -> Display.Griller
+  | Player.Lettucer -> Display.Lettucer
+  | Player.Tomatoer -> Display.Tomatoer
+  | Player.Griller -> Display.Griller
   | Player.Assembler -> Display.Assembler
 
 (* [same_player p q] is true if [p] and [q] have the same role, i.e. they are
